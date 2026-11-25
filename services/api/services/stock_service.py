@@ -3,7 +3,7 @@ import json
 import logging
 from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.redis import get_redis_client
@@ -232,10 +232,11 @@ class StockService:
         return history
 
     @staticmethod
-    def search(db: Session, q: str, limit: int = 100) -> list[dict[str, Any]]:
+    def search(db: Session, q: str) -> list[dict[str, Any]]:
         """
         Search/browse the stock universe by ticker, name or sector (PRD.md FR9), each with its
         latest served close and that close's PSX trading date (None when nothing is stored).
+        Every match is returned (the universe is the KSE-100 snapshot); the web pages the list.
         """
         query = db.query(Stock)
         term = q.strip()
@@ -249,21 +250,32 @@ class StockService:
                 )
             )
         # Exact ticker matches first, then alphabetical
-        stocks = query.order_by(Stock.ticker).limit(limit).all()
+        stocks = query.order_by(Stock.ticker).all()
         upper = term.upper()
         stocks = sorted(stocks, key=lambda s: (s.ticker != upper, s.ticker))
+        # One index lookup per stock (newest served bar) instead of sorting every stored bar
+        newest = (
+            select(
+                PricePoint.close, PricePoint.split_factor, PSX_TRADING_DATE.label("trading_date")
+            )
+            .where(PricePoint.stock_id == Stock.id, SERVED)
+            .order_by(PricePoint.timestamp.desc())
+            .limit(1)
+            .correlate(Stock)
+            .lateral()
+        )
         latest = {
             row.stock_id: row
-            for row in db.query(
-                PricePoint.stock_id,
-                PricePoint.close,
-                PricePoint.split_factor,
-                PSX_TRADING_DATE.label("trading_date"),
+            for row in db.execute(
+                select(
+                    Stock.id.label("stock_id"),
+                    newest.c.close,
+                    newest.c.split_factor,
+                    newest.c.trading_date,
+                )
+                .join(newest, true())
+                .where(Stock.id.in_([s.id for s in stocks]))
             )
-            .filter(PricePoint.stock_id.in_([s.id for s in stocks]), SERVED)
-            .distinct(PricePoint.stock_id)
-            .order_by(PricePoint.stock_id, PricePoint.timestamp.desc())
-            .all()
         }
         results = []
         for stock in stocks:

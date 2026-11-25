@@ -102,6 +102,18 @@ def test_search_by_ticker_name_or_sector(client, query, expected):  # PRD.md FR9
     assert expected in [r["ticker"] for r in response.json()["results"]]
 
 
+def test_browsing_lists_every_stock_even_past_one_hundred(client, db):
+    # Was cut at 100 rows without a word, so a growing catalog would hide its last companies
+    db.add_all(
+        Stock(ticker=f"MOCKLIST{i:02d}", name=f"MOCK list company {i}", sector="MOCK")
+        for i in range(10)
+    )
+    db.commit()
+    expected = db.query(Stock).count()
+    assert expected > 100
+    assert len(client.get("/stocks/search").json()["results"]) == expected
+
+
 def test_search_exact_ticker_first(client):
     assert client.get("/stocks/search?q=SYS").json()["results"][0]["ticker"] == "SYS"
 
