@@ -16,6 +16,7 @@ import datetime
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from functools import cached_property
 
 from core.portfolio_rules import RiskRules
 from services import cost_engine
@@ -45,8 +46,13 @@ class History:
     bars: list[Bar]  # served bars only, oldest first
     dividends: list[tuple[datetime.date, Decimal]]  # ex-date, Rs per share (today's units)
 
+    @cached_property
+    def days(self) -> list[datetime.date]:
+        # Built once: the simulation looks up a bar for every stock on every trading day
+        return [b.day for b in self.bars]
+
     def bar_on_or_before(self, day: datetime.date) -> Bar | None:
-        position = bisect.bisect_right([b.day for b in self.bars], day)
+        position = bisect.bisect_right(self.days, day)
         return self.bars[position - 1] if position else None
 
 

@@ -22,7 +22,7 @@ from services import backtest, backtest_metrics, cost_engine, index_data, risk_f
 from services.allocation import CapitalTooLow, TooFewEligibleStocks
 from services.backtest import Bar, History, Period, Simulation
 from services.cost_engine import FilerStatus, to_paisa
-from services.portfolio_service import Close, is_shariah_compliant, volatility
+from services.portfolio_service import PKT, Close, is_shariah_compliant, volatility
 from services.split_adjustment import METHOD_VERSION as SPLIT_METHOD
 from services.stock_service import PSX_TRADING_DATE, SERVED
 
@@ -116,8 +116,13 @@ def _histories(db: Session, tickers: list[str], since: datetime.date) -> dict[st
     bars: dict[str, list[Bar]] = {t: [] for t in stocks.values()}
     rows = (
         db.query(PricePoint.stock_id, PSX_TRADING_DATE, PricePoint.close, PricePoint.split_factor)
-        .filter(PricePoint.stock_id.in_(stocks), SERVED, PSX_TRADING_DATE >= since)
-        .order_by(PricePoint.stock_id, PricePoint.timestamp)
+        # The same rows as "trading date >= since", written on the raw timestamp so the
+        # (stock_id, timestamp) index is used: bars are stamped at midnight Pakistan time
+        .filter(
+            PricePoint.stock_id.in_(stocks),
+            SERVED,
+            PricePoint.timestamp >= datetime.datetime.combine(since, datetime.time(), PKT),
+        ).order_by(PricePoint.stock_id, PricePoint.timestamp)
     )
     for stock_id, day, close, factor in rows:
         bars[stocks[stock_id]].append(Bar(day, Decimal(close), Decimal(factor)))
