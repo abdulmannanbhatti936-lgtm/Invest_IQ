@@ -745,6 +745,43 @@ Screenshots: `docs/screenshots/phase7/`.
 
 ---
 
+## Optimisation and bug audit (2026-11-24 to 2026-11-26, on `feat/phase-7-agent`)
+
+Asked by the team: find and fix bugs across the project, make it faster where it can be measured, and add pagination (stock list now; admin lists in Phase 9). Rules agreed: fix bugs with a test each, speed up only with before/after numbers, no behaviour or design changes.
+
+### Bugs fixed
+
+| Bug                                                                                                                                  | Effect                                                                                                                                                                                                                  | Fix and test                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| MOCK e2e model weights never committed (`.gitignore` excluded `*.pt`/`*.joblib`; the exception covered `tests/fixtures/model/` only) | The Phase 7 agent tests failed in CI and in any fresh clone (they passed locally, where the files existed); the Playwright run could not start from a fresh clone either                                                | Exception for `tests/fixtures/model_e2e/`, 172 KB committed; the backend CI job run from a fresh clone: 795 passed               |
+| Notification latencies were `INTEGER` (24.8 days of milliseconds at most)                                                            | The push tests pin the agent's clock to 9 Oct 2026 while the push step used the real clock: from early November both push tests overflowed, in CI too. In production a push held up that long would crash the push step | Columns widened to `BIGINT` (migration `053073bc5d14`); the tests pin the push clock too; regression test for a 30-day-late push |
+| Stock search cut at 100 rows                                                                                                         | A catalog past 100 would silently hide its last companies (the test DB has 101)                                                                                                                                         | No cap; test with more than 100 stocks                                                                                           |
+| Stock table cells defined as components inside the page                                                                              | Every render (one per arriving forecast, 18 of them) remounted the table and moved keyboard focus                                                                                                                       | Render helpers                                                                                                                   |
+| Playwright ran on the Vite dev server                                                                                                | Each screen compiled on first request; on a busy machine that passed the 10 s limit and a different test failed each run (6 of 13 on the previous commit, 2026-11-26)                                                   | Runs on a production build (`e2e-build/`): 14 of 14, twice                                                                       |
+
+### Speed (median of 5 calls, dev DB with real PSX data, same machine and day, old code vs new)
+
+| Endpoint                          | Before   | After    | Why                                                                                                                                               |
+| --------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /stocks/search`              | 615 ms   | 53 ms    | The latest close per stock is one index lookup each, not a sort of all 113,385 bars                                                               |
+| `POST /backtest/run` (3 years)    | 6,093 ms | 1,723 ms | The bar lookup rebuilt the list of dates on every one of 22,062 calls; built once now. History filtered on the raw timestamp so the index is used |
+| `POST /portfolio/generate`        | 1,915 ms | 1,569 ms | Closes load three columns instead of whole rows                                                                                                   |
+| `POST /portfolio/{id}/roll-check` | 1,930 ms | 1,848 ms | Same change; most of its time is news sentiment per stock (not changed)                                                                           |
+
+The backtest is now under PRD §8.1's 2 s target; every other endpoint was already. Figures are unchanged: the hand-worked backtest and portfolio fixtures still match to the paisa.
+
+**Web:** English ships with the app and the Urdu strings are their own chunk, fetched before the first render for an Urdu reader. Everything the first page loads: 183.8 -> 167.3 KB gzip (-9%). The notification bell is a separate chunk (Phase 7). A new Lighthouse phone measurement needs Lighthouse installed (`npx lighthouse`, not allowed in this session); the last one (4.1 s LCP, 2026-10-16) is before these changes.
+
+### Pagination
+
+The stock list shows 20 a page with numbered pages, "21-40 of 101" and Previous/Next (en + ur, right-to-left). The list is searched, filtered and sorted first and then paged, so sorting by forecast orders all stocks, not one page; the page is in the URL, so Back from a stock returns to it; a new search, filter or sort starts at page 1. **Deviation from the approved option:** the paging is done in the browser, not with `page`/`limit` on the API. Server-side pages would sort only within a page (the forecast sort needs every stock's forecast), and the whole list is 16 KB and 53 ms. The `Pagination` component is shared, for the Phase 9 admin lists (which will page on the server).
+
+### Tests
+
+Backend 795 (2 new), web unit 85 (3 new), Playwright 14 (1 new: the stock list pages). Found but not fixed: two library warnings in the test run (FastAPI test client deprecation, scikit-learn on tiny MOCK data); not our code.
+
+---
+
 ## Phase 8: LLM Chatbot (complete 2026-10-14)
 
 Branch `feat/phase-8-chatbot`. The proposals (grounding context, memory, provider, privacy, system prompt, figure check, data model and API, tests, UI) were reviewed by the team before any code was written; the decisions are in Memory.md §3/§4. Implements FR37-FR41. Web only this semester (mobile is Phase 10).

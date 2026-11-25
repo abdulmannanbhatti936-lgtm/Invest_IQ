@@ -28,6 +28,7 @@
 - **Phase 8 — LLM Chatbot:** ✅ 2026-10-14 (DetailedReport.md Phase 8). Grounding context rebuilt from the database for every message (figures formatted as the web shows them, never recalculated), a figure check on every reply (regenerate once, then a fixed fallback), failover from Groq `openai/gpt-oss-120b` (primary, free tier) to Gemini 3.5 Flash; prompt `prompt-v3.2` (the portfolio is always a recommendation; 2026-10-15); Urdu, Roman Urdu and English; web chat screen with source tags, a busy countdown and clear-history; Nastaleeq for all Urdu text. Adversarial set (3 runs each): 23 of 24 on prompt-v3 (the one failure, a Groq 413, fixed), and the (d)/(e) re-run on prompt-v3.1 in the addendum: 6 of 6. Team ratings: Urdu 3/5, Roman Urdu 4/5. Free tier: about 25 messages a day (§4). Tests: 629 backend (240 new), 48 web unit, 5 Playwright (2 chat, MOCK provider).
 - **UI round (2026-10-15/16):** ✅ (DetailedReport.md, UI round). Design direction "Indus Night" chosen; Design.md §2 filled (dark default + full light theme, AA tested in CI); theme toggle; public landing page at `/` (plain three.js market bloom of the KSE-100 snapshot, scroll zoom, risk demo from the engine's dated output, worked cost example, honesty strip); redesigned dashboard, stock table, portfolio (donut + compact rows), charts, onboarding; route-level code splitting (landing JS 163.7 KB gzip before three.js, was 329.9 KB for every route); RTL name truncation and the two chat bugs fixed; chat prompt-v3.3 / ctx-v4 with a Roman Urdu glossary and a deterministic Urdu tidy-up. Tests: 693 backend, 77 web unit, 9 token, 6 api-client, 3 i18n, 11 Playwright. Gaps: phone LCP about 4.1 s on Lighthouse's slow-4G + 4x CPU profile (desktop 0.3 s); English chat live check not done (free-tier 503).
 - **Phase 7 — Agent & notifications:** built 2026-10-25 (DetailedReport.md Phase 7). Monitoring agent after the evening forecasts (roll from the Phase 5 roll check, sell when a held stock's forecast changes to SELL, idle cash from No Money Hold); low-confidence forecasts never strong (today every one is); stale runs skipped with the reason in `agent_runs`; dedupe keys and an advisory lock make reruns safe; opt-in per type, sensitivity, daily cap 3 (1-10), quiet hours (push only), everything-off; fixed en/ur templates, no LLM; in-app bell, list and settings; FCM web push built behind a channel interface (Expo in Phase 10); `python -m services.notification_agent run-now --user <email>`. In-app latency 19-153 ms. **Not landed:** real web push (Firebase values not in place, §4), mobile (Phase 10). Tests: 793 backend (100 new), 82 web unit, 13 Playwright.
+- **Optimisation and bug audit (2026-11-26, same branch):** DetailedReport.md "Optimisation and bug audit". Root cause of the failing CI backend job: the MOCK e2e model's weights were git-ignored (now committed) plus notification latencies overflowing `INTEGER` once the tests' pinned date fell 25 days behind (now `BIGINT`, migration `053073bc5d14`). Stock search 615 -> 53 ms, 3-year backtest 6,093 -> 1,723 ms (now under 2 s), first web load 183.8 -> 167.3 KB gzip (Urdu loaded on demand); stock list paged (20 a page, in the browser, page in the URL); Playwright on a production build. Tests: 795 backend, 85 web unit, 14 Playwright, all passing.
 - **Waiting on the team (§4):** send the PSX data permission request (`docs/psx-data-permission-request.md`); PSX terms-of-use decision for the constituents snapshot and the planned quote scraper; `admin@gmail.com` decision; Urdu wording review (Phases 1, 5 and 6 terms); the 3 off-topic headlines the PSX labels found (§4).
 
 > _Update instructions: replace this section's content each session with (a) which phase is active, (b) what was completed since the last update, (c) what's in progress, (d) what's blocked/waiting on a decision._
@@ -203,6 +204,10 @@ Carried over from PRD.md §17 and Architecture.md §21 — resolve these before/
 - [ ] **Phase 7 holidays (logged 2026-10-25):** the 2-trading-day stale rule counts weekdays; PSX holidays are not known to it, so after a long holiday a run can be skipped as too old. Revisit with a PSX holiday calendar.
 - [ ] **Urdu review of the Phase 7 strings (2026-10-25):** `notifications.*` (اطلاعات, تجویز / تجاویز, مضبوط تجویز, دیکھنے کے لائق, خاموش اوقات, روزانہ حد, براؤزر اطلاعات, غیر استعمال شدہ رقم). The sell summary reuses the signal labels (رکھیں سے بدل کر فروخت کریں), which are imperatives and read stiffly in a sentence; a noun form may be better.
 - [ ] **`agent_runs` pruning (Phase 9/11, logged 2026-10-25):** one row per run, never deleted; add pruning with the `refresh_tokens` task. The dev DB has 2 rows from the 2026-10-25 run-now check (no user data; the scope user was deleted).
+
+- [ ] **Phone LCP re-measure (2026-11-26):** run Lighthouse's mobile profile on `/` (`npx lighthouse http://localhost:4173/ --form-factor=mobile` against `npx vite preview`); the Urdu-on-demand change cut 16.5 KB gzip from the first load. Not run in the session (installing Lighthouse needed permission).
+- [ ] **Roll check near 2 s (2026-11-26):** 1.85 s on a busy dev machine; most of it is per-stock news sentiment in `load_universe`. Possible next step: compute only the badge fields there (proposal, not built).
+- [ ] **Stock list makes 18 forecast requests (2026-11-26):** one per covered stock, for the forecast column and sort. A batch endpoint would cut it to one; it is not in the docs (Architecture §8), so it is a proposal only.
 
 ## 5. Known Constraints
 
@@ -391,6 +396,13 @@ Blocked: real web push and its timed check wait for the team's Firebase values (
 Decisions made: §3 rows dated 2026-10-25.
 Next session should: add the Firebase values, run the timed push check, then merge the Phase 7 PR.
 
+[2026-11-24 to 2026-11-26] — Optimisation and bug audit (on feat/phase-7-agent)
+Completed: measured every main endpoint on the dev DB; fixed the CI failures (git-ignored MOCK model weights; INTEGER latency overflow), the 100-row search cap, the table remounting, and the flaky Playwright runs (production build); stock search 11.6x, backtest 3.5x, portfolio generate 18% faster; Urdu strings loaded on demand (-16.5 KB gzip); stock list paged. Backend CI job run from a fresh clone: 795 passed.
+In progress: nothing.
+Blocked: GitHub Actions logs need `gh auth login` (not signed in); Lighthouse re-measure needs permission to install it (§4).
+Decisions made: stock list paged in the browser (DetailedReport, deviation explained).
+Next session should: confirm CI is green on GitHub, then merge the Phase 7 PR.
+
 ## 8. Team & Responsibilities
 
 | Person                      | Role (suggested per Phases.md owner-splits)                                                                                                                               | Notes                                                         |
@@ -492,6 +504,9 @@ Sharpe uses the SBP 3-month T-bill yield (22.5% at the start, about 10-12% at th
 - **Python's `open()` on Windows defaults to cp1252:** editing a UTF-8 file with `open(p).read()`/`write()` turned a new `§` into byte 0xA7 (`tests/e2e_market.py`, 2026-10-25) and wrote CRLF line endings. Always pass `encoding="utf-8", newline="\n"`.
 - **The agent tool's bash heredocs break on backticks:** a heredoc containing a template literal or a markdown code span failed with "unexpected EOF". Write such scripts to a scratch file first.
 - **Two test fixtures patching `httpx.post` override each other** (it is one shared module attribute): the FCM block hid the LLM block's message. The FCM channel calls `integrations.push.fcm.send_request`; patch that, never `httpx.post`, for push.
+
+- **Every file the tests need must be committed:** `.gitignore` drops `*.pt`, `*.pkl` and `*.joblib`, so a new frozen test model needs its own `!` exception. Check with a fresh clone (`git clone --branch <branch> . <tmp>`) and run the tests there; a test that passes locally can fail in CI only because a file exists on one machine (2026-11-26).
+- **Pinned clocks must be pinned everywhere a time is compared:** the agent tests pinned the agent to 9 Oct 2026 but the push step used the real clock, so the tests passed in October and failed from November. When a test pins `now`, pin every clock the code under test reads (2026-11-26).
 
 > _Update instructions: every time something wastes more than an hour because a lesson wasn't written down, add it here._
 
