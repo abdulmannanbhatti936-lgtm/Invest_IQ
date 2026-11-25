@@ -23,6 +23,13 @@
         "light": "Light",
         "dark": "Dark"
       }
+    },
+    "pagination": {
+      "label": "Pages",
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {{page}}",
+      "status": "{{from}}-{{to}} of {{total}}"
     }
   },
   "nav": {

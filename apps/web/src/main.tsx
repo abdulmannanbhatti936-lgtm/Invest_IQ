@@ -14,7 +14,6 @@ configureApi({
   tokenStorage: localTokenStorage,
   onSessionExpired: () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)),
 });
-initLanguage();
 
 // Two quick retries, so a failed section shows its error and retry button in about a second
 // instead of after React Query's default 1 s / 2 s / 4 s backoff (UI audit, Design.md §12.3)
@@ -24,10 +23,13 @@ const queryClient = new QueryClient({
   },
 });
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  </React.StrictMode>,
+// An Urdu reader's strings are fetched before the first render, so it never flashes English
+void initLanguage().then(() =>
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </React.StrictMode>,
+  ),
 );

@@ -23,6 +23,13 @@
         "light": "ہلکی",
         "dark": "گہری"
       }
+    },
+    "pagination": {
+      "label": "صفحات",
+      "previous": "پچھلا صفحہ",
+      "next": "اگلا صفحہ",
+      "page": "صفحہ {{page}}",
+      "status": "{{total}} میں سے {{from}}-{{to}}"
     }
   },
   "nav": {
