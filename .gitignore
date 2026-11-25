@@ -34,3 +34,6 @@ InvestIQ_Daily_Stock_Alert_n8n-Model.json
 *firebase-adminsdk*.json
 *firebase*service*account*.json
 *service-account*.json
+
+# Production build the Playwright run serves (apps/web/playwright.config.ts)
+apps/web/e2e-build/

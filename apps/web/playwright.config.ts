@@ -58,7 +58,9 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `npx vite --port ${WEB_PORT} --strictPort`,
+      // A production build, as users get it: the dev server compiled each screen on its first
+      // request, which on a busy machine took longer than the 10 s assertion limit
+      command: `npx vite build --outDir e2e-build --emptyOutDir && npx vite preview --outDir e2e-build --port ${WEB_PORT} --strictPort`,
       cwd: WEB_DIR,
       url: WEB_URL,
       reuseExistingServer: false,

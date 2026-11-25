@@ -13,5 +13,5 @@ module.exports = {
     '@typescript-eslint/no-explicit-any': 'warn',
     '@typescript-eslint/no-unused-vars': 'warn',
   },
-  ignorePatterns: ['dist', 'build', 'node_modules', '.expo', 'venv'],
+  ignorePatterns: ['dist', 'build', 'e2e-build', 'node_modules', '.expo', 'venv'],
 };

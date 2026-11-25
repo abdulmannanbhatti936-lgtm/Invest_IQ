@@ -7,6 +7,7 @@ venv/
 # Generated output (test reports, training data, evaluation reports, the frozen test model)
 apps/web/e2e-report/
 apps/web/e2e-results/
+apps/web/e2e-build/
 services/api/ml/data/
 services/api/ml/reports/
 services/api/tests/fixtures/model/
