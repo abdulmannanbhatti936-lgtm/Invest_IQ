@@ -1,7 +1,17 @@
 // Run with: npm test (Node's built-in test runner)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterRows, nextSort, sectorsOf, sortRows, type ListRow } from './stockListView.ts';
+import {
+  clampPage,
+  filterRows,
+  nextSort,
+  pageCount,
+  pageOf,
+  pageRange,
+  sectorsOf,
+  sortRows,
+  type ListRow,
+} from './stockListView.ts';
 
 const forecast = (pct: number) => ({
   expectedChangePct: pct,
@@ -84,4 +94,27 @@ test('a header click flips the same column, another column starts ascending', ()
 
 test('sector list for the filter is unique and sorted', () => {
   assert.deepEqual(sectorsOf(rows), ['Cement', 'Commercial Banks', 'Pharmaceuticals']);
+});
+
+test('95 stocks make 5 pages of 20; the last page holds the remaining 15', () => {
+  const all = Array.from({ length: 95 }, (_, i) => i + 1);
+  assert.equal(pageCount(95), 5);
+  assert.deepEqual(pageOf(all, 1), all.slice(0, 20));
+  assert.deepEqual(pageOf(all, 5), all.slice(80));
+  assert.deepEqual(pageRange(2, 95), { from: 21, to: 40 });
+  assert.deepEqual(pageRange(5, 95), { from: 81, to: 95 });
+});
+
+test('an empty list is one empty page', () => {
+  assert.equal(pageCount(0), 1);
+  assert.deepEqual(pageRange(1, 0), { from: 0, to: 0 });
+});
+
+test('a page from the URL stays inside the pages that exist', () => {
+  assert.equal(clampPage('3', 95), 3);
+  assert.equal(clampPage('9', 95), 5); // a filter shrank the list: last page
+  assert.equal(clampPage('0', 95), 1);
+  assert.equal(clampPage('2.5', 95), 1);
+  assert.equal(clampPage('abc', 95), 1);
+  assert.equal(clampPage(null, 95), 1);
 });
