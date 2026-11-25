@@ -2,6 +2,7 @@ import datetime
 import uuid
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -107,7 +108,8 @@ class Notification(Base):
     detected_at = Column(DateTime(timezone=True), nullable=False)
     # When it reached the in-app list; delivery_latency_ms is detection to that moment
     sent_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
-    delivery_latency_ms = Column(Integer, nullable=True)
+    # BIGINT: a push held up for weeks (worker down) must still record, not overflow INT
+    delivery_latency_ms = Column(BigInteger, nullable=True)
     read = Column(Boolean, nullable=False, default=False)
     read_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -115,7 +117,7 @@ class Notification(Base):
     # Quiet hours: the push waits until this moment (the in-app note is there already)
     push_after = Column(DateTime(timezone=True), nullable=True)
     push_sent_at = Column(DateTime(timezone=True), nullable=True)
-    push_latency_ms = Column(Integer, nullable=True)
+    push_latency_ms = Column(BigInteger, nullable=True)
     push_detail = Column(JSONB, nullable=True)
 
 

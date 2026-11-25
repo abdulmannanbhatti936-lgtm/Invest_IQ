@@ -313,7 +313,19 @@ def _device(db, user, token="fcm-token-0123456789abcdef"):
     return device
 
 
-def test_a_push_is_queued_then_delivered_with_its_latency(db, investor, channel):
+def _ms(delta: datetime.timedelta) -> int:
+    return round(delta.total_seconds() * 1000)
+
+
+@pytest.fixture
+def push_clock(monkeypatch):
+    """The push step's clock, pinned like the agent's (to the MOCK market's evening)."""
+    clock = {"now": EVENING + datetime.timedelta(seconds=2)}
+    monkeypatch.setattr(notification_dispatch, "_now", lambda: clock["now"])
+    return clock
+
+
+def test_a_push_is_queued_then_delivered_with_its_latency(db, investor, channel, push_clock):
     _prefs(db, investor["user"], sell_enabled=True, push_enabled=True, language="ur")
     _device(db, investor["user"])
     ticker = _held(db, investor)[0]
@@ -326,7 +338,10 @@ def test_a_push_is_queued_then_delivered_with_its_latency(db, investor, channel)
     assert queued == [note.id] and note.push_status == "pending"
     assert notification_dispatch.dispatch(db, note.id) == "sent"
     db.refresh(note)
-    assert note.push_sent_at is not None and note.push_latency_ms is not None
+    assert note.push_sent_at == push_clock["now"]
+    # From the rule firing (shortly after the pinned 19:00) to the push service's answer
+    assert note.push_latency_ms == _ms(push_clock["now"] - note.detected_at)
+    assert 0 < note.push_latency_ms <= 2000
     [(token, message)] = channel.sent
     assert token == "fcm-token-0123456789abcdef"
     # Urdu text, the deep link, and no rupee figure in the push itself (Design.md §19)
@@ -360,7 +375,7 @@ def test_push_with_no_device_is_recorded(db, investor):
     assert notification_dispatch.dispatch(db, note.id) == "no_device"
 
 
-def test_quiet_hours_hold_the_push_but_not_the_note(db, investor, channel):
+def test_quiet_hours_hold_the_push_but_not_the_note(db, investor, channel, push_clock):
     _prefs(
         db,
         investor["user"],
@@ -383,8 +398,24 @@ def test_quiet_hours_hold_the_push_but_not_the_note(db, investor, channel):
     assert note.push_after == end
     assert notification_dispatch.release_quiet_hours(db, end - datetime.timedelta(minutes=1)) == []
     assert notification_dispatch.release_quiet_hours(db, end) == [note.id]
+    push_clock["now"] = end + datetime.timedelta(seconds=1)
     assert notification_dispatch.dispatch(db, note.id) == "sent"
     assert len(channel.sent) == 1
+
+
+def test_a_push_sent_weeks_late_still_records_its_latency(db, investor, channel, push_clock):
+    # 30 days is 2.6 billion ms, past INT's limit: the push step crashed instead (found when
+    # these tests started failing in CI as the pinned MOCK evening fell 25 days behind)
+    _prefs(db, investor["user"], sell_enabled=True, push_enabled=True)
+    _device(db, investor["user"])
+    _sell_forecast(db, _held(db, investor)[0])
+    _run(db)
+    [note] = _notes(db, investor["user"])
+    push_clock["now"] = EVENING + datetime.timedelta(days=30)
+    assert notification_dispatch.dispatch(db, note.id) == "sent"
+    db.refresh(note)
+    assert note.push_latency_ms == _ms(push_clock["now"] - note.detected_at)
+    assert note.push_latency_ms > 2**31  # past INT's limit
 
 
 def test_a_push_channel_that_is_not_configured_leaves_the_note(db, investor):

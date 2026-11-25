@@ -288,10 +288,10 @@ notifications                                  -- Phase 7 (migration 3404ca79b94
   link VARCHAR                                   -- the screen that shows the reason
   data_as_of DATE, model_version VARCHAR, agent_run_id UUID FK -> agent_runs.id
   dedupe_key VARCHAR, UNIQUE (user_id, dedupe_key)    -- a second agent run adds nothing
-  detected_at TIMESTAMPTZ, delivery_latency_ms INT    -- FR35: rule fired -> in the user's list
+  detected_at TIMESTAMPTZ, delivery_latency_ms BIGINT -- FR35: rule fired -> in the user's list
   read_at TIMESTAMPTZ
   push_status VARCHAR CHECK IN ('off','waiting_quiet_hours','pending','sent','no_device','failed')
-  push_after TIMESTAMPTZ, push_sent_at TIMESTAMPTZ, push_latency_ms INT, push_detail JSONB
+  push_after TIMESTAMPTZ, push_sent_at TIMESTAMPTZ, push_latency_ms BIGINT, push_detail JSONB   -- BIGINT since 053073bc5d14
   INDEX (user_id, sent_at), INDEX (push_status, push_after)
 
 notification_preferences                       -- one row per user (FR36); every type starts off
