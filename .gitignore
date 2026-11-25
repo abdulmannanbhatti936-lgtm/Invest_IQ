@@ -23,6 +23,7 @@ services/api/ml/artifacts/
 services/api/ml/candidates/
 # Exception: the tiny frozen MOCK model the tests load (Workflow.md Step 3.9)
 !services/api/tests/fixtures/model/**
+!services/api/tests/fixtures/model_e2e/**
 
 # Personal notes / n8n experiments - kept locally, not part of the architecture
 Prompt.txt
