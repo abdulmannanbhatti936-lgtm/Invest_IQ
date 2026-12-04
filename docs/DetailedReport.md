@@ -737,7 +737,7 @@ Existing tests changed: none. `tests/e2e_market.py` now dates the MOCK forecasts
 
 ### Not fully landed
 
-- **Real web push:** done 2026-12-05. A labelled test push (no rows written) through the real FCM channel reached Google Chrome in 4,498 ms with a cold worker (1,786 ms of it the first Google sign-in) and 1,480 ms once signed in, against the 5 s target. The real agent run that evening was skipped because the newest forecasts were from 25 Oct (`forecasts_not_made_today`), which is the stale-data rule working on real data.
+- **Real web push:** done 2026-12-05. A labelled test push (no rows written) through the real FCM channel reached Google Chrome in 4,498 ms with a cold worker (1,786 ms of it the first Google sign-in) and 1,480 ms once signed in, against the 5 s target. The real agent run that evening was skipped because the newest forecasts were from 25 Oct (`forecasts_not_made_today`), which is the stale-data rule working on real data. Since then the worker signs in to Google as it starts and refreshes before expiry; the first push after the start-up hook took 3,180 ms (was 4,498 ms). The rest is the HTTPS connection each push opens (reusing one is a proposal, Memory.md §4).
 - **Mobile push and screens:** Phase 10.
 - **Roll on real data:** covered by the Phase 5 roll tests and an agent test with the roll check stubbed; a real roll needs 20 trading days after a portfolio is made.
 
