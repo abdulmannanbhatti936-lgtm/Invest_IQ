@@ -3,6 +3,7 @@ import logging
 import uuid
 from zoneinfo import ZoneInfo
 
+from celery.signals import worker_process_init, worker_ready
 from sqlalchemy.dialects.postgresql import insert
 
 from core.celery_app import celery_app
@@ -10,6 +11,7 @@ from core.config import settings
 from core.database import SessionLocal
 from integrations.market_data import MarketDataClient, MarketDataUnavailable
 from integrations.psx_catalog import CATALOG_BY_TICKER
+from integrations.push import CHANNELS
 from ml.dataset import build_dataset, dataset_reference, load_dataset
 from ml.inference import ModelNotFoundError, load_bundle
 from ml.sentiment import SentimentModelUnavailable
@@ -35,6 +37,23 @@ PSX_TIMEZONE = ZoneInfo("Asia/Karachi")
 # placeholders for days it has no data for yet, repeating the last close; serving them would
 # show a day with no change that never happened.
 NO_TRADES_FLAG = "no_trades"
+
+
+@worker_ready.connect
+@worker_process_init.connect
+def sign_in_push_channels(**_kwargs) -> None:
+    """
+    Signs the push channels in as the worker (or each pool process) starts, in the background,
+    so the first push is not slowed by it. Never stops the worker from starting.
+    """
+    for platform, channel in CHANNELS.items():
+        try:
+            if channel.keep_signed_in():
+                logger.info(f"Push channel {platform}: signing in in the background")
+        except Exception as e:
+            logger.warning(
+                f"Push channel {platform}: could not start signing in ({type(e).__name__})"
+            )
 
 
 def _tickers(tickers: list[str] | None) -> list[str]:

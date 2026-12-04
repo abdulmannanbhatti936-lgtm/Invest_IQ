@@ -15,6 +15,9 @@ os.environ["AUTH_RATE_LIMIT"] = "10000"
 for _name in ("GEMINI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY", "CLAUDE_API_KEY"):
     os.environ[_name] = ""
 os.environ["LLM_BACKUP_PROVIDER"] = ""
+# Nor the Firebase key: with a developer's real key set, push would count as configured locally
+# but not in CI, and a test could sign in to Google for real
+os.environ["FIREBASE_SERVICE_ACCOUNT_FILE"] = ""
 
 # Tests never touch the dev/demo database: importing testdb switches settings to the separate
 # "<db>_test" database (or TEST_DATABASE_URL) before core.database creates its engine.

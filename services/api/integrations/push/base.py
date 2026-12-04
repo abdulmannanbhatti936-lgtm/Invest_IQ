@@ -35,3 +35,9 @@ class PushChannel(Protocol):
         """Why this channel cannot send with the current configuration, or None."""
 
     def send(self, token: str, message: PushMessage) -> PushResult: ...
+
+    def keep_signed_in(self) -> bool:
+        """
+        Called as the worker starts: sign in ahead of the first push and keep it fresh, without
+        blocking. False when there is nothing to do (not configured, or already running).
+        """
