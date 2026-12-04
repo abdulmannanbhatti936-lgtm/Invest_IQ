@@ -233,3 +233,16 @@ def test_the_worker_start_hook_never_raises(monkeypatch, caplog):
     with caplog.at_level("WARNING", logger="worker.tasks"):
         tasks.sign_in_push_channels()
     assert "could not start signing in (RuntimeError)" in caplog.text
+
+
+def test_the_e2e_server_never_uses_a_real_firebase_key(monkeypatch, tmp_path):
+    # Found 2026-12-05: with the team's real key in .env, the Playwright API reported push as
+    # available and the settings screen lost its "not set up" notice
+    from tests.testdb import without_real_push
+
+    key = tmp_path / "key.json"
+    key.write_text("{}")
+    monkeypatch.setattr(settings, "FIREBASE_SERVICE_ACCOUNT_FILE", str(key))
+    assert settings.push_unavailable_reason() is None
+    without_real_push()
+    assert settings.push_unavailable_reason() == "not_configured"

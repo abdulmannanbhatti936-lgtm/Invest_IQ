@@ -160,12 +160,21 @@ def e2e_agent(email: str) -> str:
         db.close()
 
 
+def without_real_push() -> None:
+    """
+    The E2E API never signs in to Firebase, even when the developer's .env holds a real key:
+    the test run uses MOCK providers only, and its screens expect push to be "not set up".
+    """
+    settings.FIREBASE_SERVICE_ACCOUNT_FILE = ""
+
+
 def serve(
     port: int, cors_origins: list[str], mock_market: bool = False, mock_llm: bool = False
 ) -> None:
     import uvicorn
 
     settings.CORS_ORIGINS = ",".join(cors_origins)
+    without_real_push()
     if mock_llm:
         # The chat E2E test never calls a real model: the MOCK provider answers from the context
         if not settings.is_development:

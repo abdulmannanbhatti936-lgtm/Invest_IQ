@@ -65,7 +65,16 @@ export default defineConfig({
       url: WEB_URL,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { VITE_API_URL: `http://127.0.0.1:${API_PORT}` },
+      env: {
+        VITE_API_URL: `http://127.0.0.1:${API_PORT}`,
+        // Never the developer's real Firebase web values (apps/web/.env): the run uses MOCK
+        // providers only. Variables set here win over .env files.
+        VITE_FIREBASE_API_KEY: '',
+        VITE_FIREBASE_PROJECT_ID: '',
+        VITE_FIREBASE_MESSAGING_SENDER_ID: '',
+        VITE_FIREBASE_APP_ID: '',
+        VITE_FIREBASE_VAPID_KEY: '',
+      },
     },
   ],
 });
