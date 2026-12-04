@@ -1,7 +1,9 @@
 import datetime
 import logging
+import uuid
 from zoneinfo import ZoneInfo
 
+from celery.signals import worker_process_init, worker_ready
 from sqlalchemy.dialects.postgresql import insert
 
 from core.celery_app import celery_app
@@ -9,12 +11,13 @@ from core.config import settings
 from core.database import SessionLocal
 from integrations.market_data import MarketDataClient, MarketDataUnavailable
 from integrations.psx_catalog import CATALOG_BY_TICKER
+from integrations.push import CHANNELS
 from ml.dataset import build_dataset, dataset_reference, load_dataset
 from ml.inference import ModelNotFoundError, load_bundle
 from ml.sentiment import SentimentModelUnavailable
 from ml.training import InsufficientDataError, train_and_save
 from models.stock import PricePoint, Stock, StockDividend, StockSplit
-from services import dividend_adjustment
+from services import dividend_adjustment, notification_agent, notification_dispatch
 from services.news_ingestion import LIVE_WINDOW_DAYS, collect_all
 from services.prediction_service import (
     FallbackModelMissing,
@@ -34,6 +37,23 @@ PSX_TIMEZONE = ZoneInfo("Asia/Karachi")
 # placeholders for days it has no data for yet, repeating the last close; serving them would
 # show a day with no change that never happened.
 NO_TRADES_FLAG = "no_trades"
+
+
+@worker_ready.connect
+@worker_process_init.connect
+def sign_in_push_channels(**_kwargs) -> None:
+    """
+    Signs the push channels in as the worker (or each pool process) starts, in the background,
+    so the first push is not slowed by it. Never stops the worker from starting.
+    """
+    for platform, channel in CHANNELS.items():
+        try:
+            if channel.keep_signed_in():
+                logger.info(f"Push channel {platform}: signing in in the background")
+        except Exception as e:
+            logger.warning(
+                f"Push channel {platform}: could not start signing in ({type(e).__name__})"
+            )
 
 
 def _tickers(tickers: list[str] | None) -> list[str]:
@@ -346,7 +366,7 @@ def run_predictions(tickers: list | None = None):
                     "skipped": skipped,
                     "error": str(e),
                 }
-        return {
+        result = {
             "status": "completed",
             "model_version": bundle.version,
             "predictions_made": made,
@@ -354,3 +374,55 @@ def run_predictions(tickers: list | None = None):
         }
     finally:
         db.close()
+    _start_agent()
+    return result
+
+
+def _start_agent() -> None:
+    """The agent runs as soon as the forecasts are in; the 19:30 schedule is the fallback."""
+    try:
+        monitor_portfolios.apply_async(kwargs={"trigger": "after_predictions"})
+    except Exception as e:
+        logger.error(f"Could not queue the monitoring agent: {type(e).__name__}: {e}")
+
+
+@celery_app.task(name="worker.tasks.monitor_portfolios")
+def monitor_portfolios(trigger: str = "schedule"):
+    """The monitoring agent (FR33): stores new suggestions and queues their pushes."""
+    db = SessionLocal()
+    try:
+        outcome = notification_agent.run(
+            db, trigger, lambda notification_id: send_notification.delay(str(notification_id))
+        )
+        return {
+            "run_id": str(outcome.run_id),
+            "status": outcome.status,
+            "skip_reason": outcome.skip_reason,
+            "created": len(outcome.created),
+            "not_stored": len(outcome.suppressed),
+        }
+    finally:
+        db.close()
+
+
+@celery_app.task(name="worker.tasks.send_notification")
+def send_notification(notification_id: str):
+    """Delivers one notification's push (FR34, FR35); the in-app note is already stored."""
+    db = SessionLocal()
+    try:
+        return {"push_status": notification_dispatch.dispatch(db, uuid.UUID(notification_id))}
+    finally:
+        db.close()
+
+
+@celery_app.task(name="worker.tasks.release_quiet_hour_pushes")
+def release_quiet_hour_pushes():
+    """Sends the pushes that waited for a user's quiet hours to end."""
+    db = SessionLocal()
+    try:
+        released = notification_dispatch.release_quiet_hours(db)
+    finally:
+        db.close()
+    for notification_id in released:
+        send_notification.delay(str(notification_id))
+    return {"released": len(released)}

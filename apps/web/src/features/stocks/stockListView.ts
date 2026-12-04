@@ -67,3 +67,26 @@ export const filterRows = (
 
 export const sectorsOf = (rows: ListRow[]): string[] =>
   [...new Set(rows.map((r) => r.sector).filter((s): s is string => Boolean(s)))].sort();
+
+// Pagination: the list is filtered and sorted first, then cut into pages, so sorting by any
+// column (the forecast included) orders the whole list, not just one page
+export const PAGE_SIZE = 20;
+
+export const pageCount = (total: number, size = PAGE_SIZE): number =>
+  Math.max(1, Math.ceil(total / size));
+
+/** A page number from the URL, kept inside 1..pageCount (bad or stale values fall back). */
+export const clampPage = (raw: string | null, total: number, size = PAGE_SIZE): number => {
+  const page = Number(raw);
+  if (!Number.isInteger(page) || page < 1) return 1;
+  return Math.min(page, pageCount(total, size));
+};
+
+export const pageOf = <T>(rows: T[], page: number, size = PAGE_SIZE): T[] =>
+  rows.slice((page - 1) * size, page * size);
+
+/** 1-based positions of the first and last row shown, for "21-40 of 95". */
+export const pageRange = (page: number, total: number, size = PAGE_SIZE) => ({
+  from: total === 0 ? 0 : (page - 1) * size + 1,
+  to: Math.min(page * size, total),
+});

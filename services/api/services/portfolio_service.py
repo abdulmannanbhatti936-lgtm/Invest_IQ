@@ -85,7 +85,11 @@ class Close:
     close: Decimal
 
 
-def _close(point: PricePoint) -> Close:
+# Only the columns a Close needs: loading whole ORM rows was most of load_universe's query time
+CLOSE_COLUMNS = (PricePoint.timestamp, PricePoint.close, PricePoint.split_factor)
+
+
+def _close(point) -> Close:
     return Close(
         point.timestamp.astimezone(PKT).date(),
         Decimal(point.close) / Decimal(point.split_factor),
@@ -95,7 +99,7 @@ def _close(point: PricePoint) -> Close:
 def recent_closes(db: Session, stock: Stock, limit: int) -> list[Close]:
     """Served (split-adjusted) closes, newest first."""
     points = (
-        db.query(PricePoint)
+        db.query(*CLOSE_COLUMNS)
         .filter(PricePoint.stock_id == stock.id, SERVED)
         .order_by(PricePoint.timestamp.desc())
         .limit(limit)
@@ -107,7 +111,7 @@ def recent_closes(db: Session, stock: Stock, limit: int) -> list[Close]:
 def close_on_or_before(db: Session, stock: Stock, day: datetime.date) -> Close | None:
     end = datetime.datetime.combine(day + datetime.timedelta(days=1), datetime.time(), PKT)
     point = (
-        db.query(PricePoint)
+        db.query(*CLOSE_COLUMNS)
         .filter(PricePoint.stock_id == stock.id, SERVED, PricePoint.timestamp < end)
         .order_by(PricePoint.timestamp.desc())
         .first()
@@ -503,12 +507,14 @@ def benchmark_return(db: Session, since: datetime.date) -> tuple[Decimal | None,
     return sum(returns, Decimal(0)) / len(returns), len(returns)
 
 
-def roll_check(db: Session, portfolio: Portfolio) -> dict:
+def roll_check(db: Session, portfolio: Portfolio, universe: Universe | None = None) -> dict:
+    """`universe`: the portfolio's universe when the caller has loaded it already (the agent)."""
     if portfolio.status != "active":
         raise PortfolioArchived(str(portfolio.id))
     rates = cost_engine.load_rates()
     benchmark, benchmark_stocks = benchmark_return(db, portfolio.prices_as_of)
-    universe = load_universe(db, portfolio.shariah_only, list(portfolio.excluded_tickers))
+    if universe is None:
+        universe = load_universe(db, portfolio.shariah_only, list(portfolio.excluded_tickers))
     snapshot = {row["ticker"]: row for row in portfolio.input_snapshot["candidates"]}
     held_tickers = {h.stock.ticker for h in portfolio.holdings}
     replacements = [

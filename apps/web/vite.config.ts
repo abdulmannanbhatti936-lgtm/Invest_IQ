@@ -46,7 +46,8 @@ export default defineConfig({
         '../../packages/design-tokens/src/index.ts',
       ),
       '@investiq/shared-types': path.resolve(__dirname, '../../packages/shared-types/src/index.ts'),
-      '@investiq/i18n': path.resolve(__dirname, '../../packages/i18n/src/index.ts'),
+      // The web entry bundles English only; Urdu is its own chunk (packages/i18n/src/web.ts)
+      '@investiq/i18n': path.resolve(__dirname, '../../packages/i18n/src/web.ts'),
     },
   },
 });

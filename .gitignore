@@ -23,7 +23,17 @@ services/api/ml/artifacts/
 services/api/ml/candidates/
 # Exception: the tiny frozen MOCK model the tests load (Workflow.md Step 3.9)
 !services/api/tests/fixtures/model/**
+!services/api/tests/fixtures/model_e2e/**
 
 # Personal notes / n8n experiments - kept locally, not part of the architecture
 Prompt.txt
 InvestIQ_Daily_Stock_Alert_n8n-Model.json
+
+# Firebase service account keys (Phase 7): they live outside the repo and are read through
+# FIREBASE_SERVICE_ACCOUNT_FILE; these patterns stop a copy from ever being committed
+*firebase-adminsdk*.json
+*firebase*service*account*.json
+*service-account*.json
+
+# Production build the Playwright run serves (apps/web/playwright.config.ts)
+apps/web/e2e-build/

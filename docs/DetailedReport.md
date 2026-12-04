@@ -699,6 +699,89 @@ Architecture §3, §7 and §8, Memory §2/§3/§4/§9/§10/§15, Phases.md Phase
 
 ---
 
+## Phase 7: Autonomous Agent & Notifications (2026-10-25; web push waits for Firebase values)
+
+Branch `feat/phase-7-agent`. The proposals (what the agent checks, schedule, types, channels, tables, endpoints, screens, open decisions) were approved by the team on 2026-10-25 before any code was written; the decisions are in Memory.md §3. Implements FR33-FR36. Advisory only: the agent never places, simulates or schedules a trade. Web only this semester (mobile push in Phase 10).
+
+### What the agent checks (Step 7.3)
+
+| Type                    | Fires when                                                                                                                                                                                                  | Figures from                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Roll (`roll_suggested`) | The Phase 5 roll check says `suggested` (20+ trading days, behind the benchmark by more than 1 sigma, weak forecast, expected gain beats every charge and tax); once per portfolio, holding and replacement | The roll check's sale, CGT, purchase and switch cost                                       |
+| Sell (`sell_forecast`)  | A holding's forecast **changes** to SELL after the portfolio was made; once per SELL streak                                                                                                                 | Phase 3 forecast and confidence, Phase 4 sentiment, `cost_engine.sell` at the stored close |
+| Buy (`idle_cash`)       | No Money Hold (FR24) flagged the portfolio's idle cash; once per portfolio                                                                                                                                  | The stored idle amount and the cap that blocked it                                         |
+
+- **Strength:** `strong` only when the forecasts involved have no low-confidence reason (and, for a sell, the news mood is negative); otherwise `watch`. Today every live forecast is low-confidence (no model beats its baseline, §10), so every forecast-based suggestion is `watch`; "Only strong suggestions" therefore means none until a better model is promoted, and the settings screen says so.
+- **Per user:** type off, then sensitivity, then already sent, then the daily cap (default 3, 1-10; roll > sell > buy, strong before watch). Everything found but not stored is listed in `agent_runs.suppressed` with its reason; cap overflows are also logged.
+- **Stale data:** the run is skipped, with the reason in `agent_runs`, unless the newest forecasts were made today (Pakistan time) from a close at most 2 trading days old (weekdays; PSX holidays are not known to the rule).
+- **Idempotent:** a unique `(user_id, dedupe_key)` plus `INSERT ... ON CONFLICT DO NOTHING`; a Postgres advisory lock allows one run at a time.
+- **Text:** fixed templates in `packages/i18n` (`notifications.*`, en + ur); the server renders the stored English `reasoning` and the push from the same files. No LLM text, so no figure check is needed.
+
+### Schedule and delivery (Steps 7.2, 7.4)
+
+- `run_predictions` queues `monitor_portfolios` when it finishes; fallback beat at 19:30 PKT Mon-Fri. `send_notification` pushes; `release_quiet_hour_pushes` (every 5 minutes) sends pushes held by quiet hours. Quiet hours hold only the push: the in-app note is still created.
+- **Channels:** one interface (`integrations/push`): FCM web push over the HTTP v1 API (`google-auth` 2.61.0 for the token, `httpx` for the call), data-only messages drawn by `apps/web/public/push-sw.js`; tokens FCM reports as unregistered are revoked. Expo (Phase 10) is one more entry in `CHANNELS`. The service account file is read only through `FIREBASE_SERVICE_ACCOUNT_FILE` and refused if it sits inside the repository; `.gitignore` blocks key file names.
+- **Latency (FR35):** stored per notification. In-app: 19-153 ms for six notes in one run (MOCK market, 2026-10-25). Push: recorded as `push_latency_ms`; the real browser check is pending the Firebase values.
+
+### Endpoints and screens (Steps 7.5, 7.7)
+
+- `GET /notifications`, `PATCH /notifications/{id}/read`, `POST /notifications/read-all`, `GET`/`PATCH /notifications/preferences`, `POST`/`DELETE /notifications/devices`: login and a risk profile required, every query filtered by the signed-in user (another user's id answers 404), 60 requests a minute per user.
+- Web: the header bell (unread count, newest five, opt-in prompt with one button and a settings link; polls every 60 s and on tab focus); `/notifications` (newest first or grouped by type, card with action, strength, confidence pill, sentiment, sale or switch figures, data date, advisory line, link, mark as read, show older); `/notifications/settings` (types, sensitivity, daily cap, quiet hours, browser push, turn everything off). Loading skeletons, empty and error states, both themes, Urdu right-to-left.
+- `python -m services.notification_agent run-now --user <email>`: the same rules for one user. Checked on the dev database with real PSX data (prices refreshed and forecasts made on 2026-10-25 from the 23 Oct close, HUBC and AHCL without new Yahoo data): a fresh Moderate Rs 100,000 portfolio gave 0 notifications twice (nothing changed since it was made, too early to roll, idle cash not flagged), which is the correct result; the temporary account was deleted.
+
+### Tests (Step 7.6)
+
+100 new backend tests (793 in total): rules 33 (fires and does not fire: no change of signal, low confidence never strong, stale forecasts, Pakistan-time boundaries, quiet windows, type off, strong only, already sent, cap order), templates 18, agent and tasks on the MOCK market 23 (figures equal `cost_engine.sell`, the portfolio is never changed, twice adds nothing, streaks, skip reasons, cap logging, quiet hours, push delivery and dead tokens, the lock, the Celery tasks twice, run-now), endpoints 18 (login, risk profile, isolation, paging, validation, rate limit, devices moving between accounts), FCM 8 (faked HTTP; key file outside the repo). Web: 5 unit tests (82 in total). Playwright: 2 tests (13 in total): the bell, opt-in, a real agent run twice, the list, grouping, mark as read, settings that persist, everything off; the Urdu list right-to-left.
+
+Existing tests changed: none. `tests/e2e_market.py` now dates the MOCK forecasts at the MOCK market's last day (18:30 PKT) instead of the time of seeding, so the agent's "made today" rule can run against it; `tests/testdb.py cleanup-e2e` also deletes the E2E accounts' agent runs.
+
+### Not fully landed
+
+- **Real web push:** done 2026-12-05. A labelled test push (no rows written) through the real FCM channel reached Google Chrome in 4,498 ms with a cold worker (1,786 ms of it the first Google sign-in) and 1,480 ms once signed in, against the 5 s target. The real agent run that evening was skipped because the newest forecasts were from 25 Oct (`forecasts_not_made_today`), which is the stale-data rule working on real data. Since then the worker signs in to Google as it starts and refreshes before expiry; the first push after the start-up hook took 3,180 ms (was 4,498 ms). The rest is the HTTPS connection each push opens (reusing one is a proposal, Memory.md §4).
+- **Mobile push and screens:** Phase 10.
+- **Roll on real data:** covered by the Phase 5 roll tests and an agent test with the roll check stubbed; a real roll needs 20 trading days after a portfolio is made.
+
+Screenshots: `docs/screenshots/phase7/`.
+
+---
+
+## Optimisation and bug audit (2026-11-24 to 2026-11-26, on `feat/phase-7-agent`)
+
+Asked by the team: find and fix bugs across the project, make it faster where it can be measured, and add pagination (stock list now; admin lists in Phase 9). Rules agreed: fix bugs with a test each, speed up only with before/after numbers, no behaviour or design changes.
+
+### Bugs fixed
+
+| Bug                                                                                                                                  | Effect                                                                                                                                                                                                                  | Fix and test                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| MOCK e2e model weights never committed (`.gitignore` excluded `*.pt`/`*.joblib`; the exception covered `tests/fixtures/model/` only) | The Phase 7 agent tests failed in CI and in any fresh clone (they passed locally, where the files existed); the Playwright run could not start from a fresh clone either                                                | Exception for `tests/fixtures/model_e2e/`, 172 KB committed; the backend CI job run from a fresh clone: 795 passed               |
+| Notification latencies were `INTEGER` (24.8 days of milliseconds at most)                                                            | The push tests pin the agent's clock to 9 Oct 2026 while the push step used the real clock: from early November both push tests overflowed, in CI too. In production a push held up that long would crash the push step | Columns widened to `BIGINT` (migration `053073bc5d14`); the tests pin the push clock too; regression test for a 30-day-late push |
+| Stock search cut at 100 rows                                                                                                         | A catalog past 100 would silently hide its last companies (the test DB has 101)                                                                                                                                         | No cap; test with more than 100 stocks                                                                                           |
+| Stock table cells defined as components inside the page                                                                              | Every render (one per arriving forecast, 18 of them) remounted the table and moved keyboard focus                                                                                                                       | Render helpers                                                                                                                   |
+| Playwright ran on the Vite dev server                                                                                                | Each screen compiled on first request; on a busy machine that passed the 10 s limit and a different test failed each run (6 of 13 on the previous commit, 2026-11-26)                                                   | Runs on a production build (`e2e-build/`): 14 of 14, twice                                                                       |
+
+### Speed (median of 5 calls, dev DB with real PSX data, same machine and day, old code vs new)
+
+| Endpoint                          | Before   | After    | Why                                                                                                                                               |
+| --------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /stocks/search`              | 615 ms   | 53 ms    | The latest close per stock is one index lookup each, not a sort of all 113,385 bars                                                               |
+| `POST /backtest/run` (3 years)    | 6,093 ms | 1,723 ms | The bar lookup rebuilt the list of dates on every one of 22,062 calls; built once now. History filtered on the raw timestamp so the index is used |
+| `POST /portfolio/generate`        | 1,915 ms | 1,569 ms | Closes load three columns instead of whole rows                                                                                                   |
+| `POST /portfolio/{id}/roll-check` | 1,930 ms | 1,848 ms | Same change; most of its time is news sentiment per stock (not changed)                                                                           |
+
+The backtest is now under PRD §8.1's 2 s target; every other endpoint was already. Figures are unchanged: the hand-worked backtest and portfolio fixtures still match to the paisa.
+
+**Web:** English ships with the app and the Urdu strings are their own chunk, fetched before the first render for an Urdu reader. Everything the first page loads: 183.8 -> 167.3 KB gzip (-9%). The notification bell is a separate chunk (Phase 7). A new Lighthouse phone measurement needs Lighthouse installed (`npx lighthouse`, not allowed in this session); the last one (4.1 s LCP, 2026-10-16) is before these changes.
+
+### Pagination
+
+The stock list shows 20 a page with numbered pages, "21-40 of 101" and Previous/Next (en + ur, right-to-left). The list is searched, filtered and sorted first and then paged, so sorting by forecast orders all stocks, not one page; the page is in the URL, so Back from a stock returns to it; a new search, filter or sort starts at page 1. **Deviation from the approved option:** the paging is done in the browser, not with `page`/`limit` on the API. Server-side pages would sort only within a page (the forecast sort needs every stock's forecast), and the whole list is 16 KB and 53 ms. The `Pagination` component is shared, for the Phase 9 admin lists (which will page on the server).
+
+### Tests
+
+Backend 795 (2 new), web unit 85 (3 new), Playwright 14 (1 new: the stock list pages). Found but not fixed: two library warnings in the test run (FastAPI test client deprecation, scikit-learn on tiny MOCK data); not our code.
+
+---
+
 ## Phase 8: LLM Chatbot (complete 2026-10-14)
 
 Branch `feat/phase-8-chatbot`. The proposals (grounding context, memory, provider, privacy, system prompt, figure check, data model and API, tests, UI) were reviewed by the team before any code was written; the decisions are in Memory.md §3/§4. Implements FR37-FR41. Web only this semester (mobile is Phase 10).
@@ -1026,7 +1109,7 @@ chat_messages      -- Phase 8; one row per message
 | API client             | `packages/api-client/src/*.test.ts`  | 6 (token refresh coordination)                                                                   |
 | i18n                   | `packages/i18n/scripts/*.test.mjs`   | 3 (parity checker)                                                                               |
 
-Backend total: **629** (2026-10-14, Phase 8). All run in CI on every push, and none calls a real LLM; Playwright E2E (5 tests: Phase 1 flow, Urdu RTL, Phase 6 backtest flow, Phase 8 chat flow and Urdu chat, against a MOCK model) runs locally.
+Backend total: **793** (2026-10-25, Phase 7; 693 after the UI round). All run in CI on every push; none calls a real LLM or Firebase. Playwright E2E (13 tests, including the Phase 8 chat flow against a MOCK model and the Phase 7 notifications flow on the MOCK market) runs locally.
 
 ```bash
 cd services/api && python -m pytest          # backend
@@ -1044,18 +1127,18 @@ The root [`README.md`](../README.md) "Local Setup" section is the maintained, st
 
 ## What Still Needs to Be Built / Re-audited
 
-| Phase    | Item                                                                     | Status                                                                                             |
-| -------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Phase 2  | Stock data & market analysis                                             | ✅ Re-audited 2026-10-10 (mobile screens deferred to Phase 10)                                     |
-| Phase 3  | Prediction engine                                                        | ✅ Re-audited 2026-10-10 (models do not beat their baselines; documented)                          |
-| Phase 4  | FinBERT sentiment endpoint + "what's driving this" panel                 | Complete 2026-10-11 (news model not promoted; FinBERT 67.7% on PSX headlines)                      |
-| Phase 5  | Portfolio generation + cost engine                                       | Complete 2026-10-11 (CDC, NCCPL and non-filer CGT rates unverified; KSE-100 benchmark unavailable) |
-| Phase 6  | Backtesting vs KSE-100                                                   | Complete 2026-10-13 except the KSE-100 series (PSX permission pending; stand-in benchmark shown)   |
-| Phase 7  | Autonomous agent & notifications                                         | Not started                                                                                        |
-| Phase 8  | LLM chatbot (bilingual)                                                  | Complete 2026-10-14 (Groq free tier, about 25 messages a day; web only, mobile in Phase 10)        |
-| Phase 9  | Admin panel                                                              | Not started                                                                                        |
-| Phase 10 | Mobile app parity                                                        | Not started                                                                                        |
-| Phase 11 | Testing, polish, defense prep (incl. hardening backlog in Memory.md §11) | Not started                                                                                        |
+| Phase    | Item                                                                     | Status                                                                                                  |
+| -------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Phase 2  | Stock data & market analysis                                             | ✅ Re-audited 2026-10-10 (mobile screens deferred to Phase 10)                                          |
+| Phase 3  | Prediction engine                                                        | ✅ Re-audited 2026-10-10 (models do not beat their baselines; documented)                               |
+| Phase 4  | FinBERT sentiment endpoint + "what's driving this" panel                 | Complete 2026-10-11 (news model not promoted; FinBERT 67.7% on PSX headlines)                           |
+| Phase 5  | Portfolio generation + cost engine                                       | Complete 2026-10-11 (CDC, NCCPL and non-filer CGT rates unverified; KSE-100 benchmark unavailable)      |
+| Phase 6  | Backtesting vs KSE-100                                                   | Complete 2026-10-13 except the KSE-100 series (PSX permission pending; stand-in benchmark shown)        |
+| Phase 7  | Autonomous agent & notifications                                         | Built 2026-10-25 (in-app list working; real web push waits for the Firebase values; mobile in Phase 10) |
+| Phase 8  | LLM chatbot (bilingual)                                                  | Complete 2026-10-14 (Groq free tier, about 25 messages a day; web only, mobile in Phase 10)             |
+| Phase 9  | Admin panel                                                              | Not started                                                                                             |
+| Phase 10 | Mobile app parity                                                        | Not started                                                                                             |
+| Phase 11 | Testing, polish, defense prep (incl. hardening backlog in Memory.md §11) | Not started                                                                                             |
 
 ---
 
@@ -1067,4 +1150,4 @@ The root [`README.md`](../README.md) "Local Setup" section is the maintained, st
 
 ---
 
-_Last updated: 2026-10-13_
+_Last updated: 2026-10-25_

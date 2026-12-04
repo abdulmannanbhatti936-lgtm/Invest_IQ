@@ -15,6 +15,9 @@ os.environ["AUTH_RATE_LIMIT"] = "10000"
 for _name in ("GEMINI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY", "CLAUDE_API_KEY"):
     os.environ[_name] = ""
 os.environ["LLM_BACKUP_PROVIDER"] = ""
+# Nor the Firebase key: with a developer's real key set, push would count as configured locally
+# but not in CI, and a test could sign in to Google for real
+os.environ["FIREBASE_SERVICE_ACCOUNT_FILE"] = ""
 
 # Tests never touch the dev/demo database: importing testdb switches settings to the separate
 # "<db>_test" database (or TEST_DATABASE_URL) before core.database creates its engine.
@@ -102,6 +105,44 @@ def _no_llm_network(monkeypatch):
         )
 
     monkeypatch.setattr("integrations.llm.base.httpx.post", blocked)
+
+
+@pytest.fixture(autouse=True)
+def _no_push_network(monkeypatch):
+    """Tests never reach Firebase: the FCM channel's HTTP call fails loudly unless faked."""
+
+    def blocked(url, *args, **kwargs):
+        raise RuntimeError(f"Push network calls are disabled in tests; fake the channel ({url})")
+
+    monkeypatch.setattr("integrations.push.fcm.send_request", blocked)
+
+
+class QueuedTasks:
+    """Celery calls recorded instead of sent: tests never need a broker or a worker."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, tuple, dict]] = []
+
+    def recorder(self, name):
+        def record(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+
+        return record
+
+    def named(self, name) -> list[tuple[tuple, dict]]:
+        return [(args, kwargs) for n, args, kwargs in self.calls if n == name]
+
+
+@pytest.fixture(autouse=True)
+def queued_tasks(monkeypatch):
+    from worker import tasks
+
+    queued = QueuedTasks()
+    monkeypatch.setattr(
+        tasks.monitor_portfolios, "apply_async", queued.recorder("monitor_portfolios")
+    )
+    monkeypatch.setattr(tasks.send_notification, "delay", queued.recorder("send_notification"))
+    return queued
 
 
 @pytest.fixture
